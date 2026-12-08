@@ -77,6 +77,8 @@
   .result b.ok { color: var(--ok); }
   .slot-pill { display: inline-block; background: var(--okbg); color: #166534; font-weight: 700; border-radius: 8px; padding: 3px 8px; margin: 3px 4px 0 0; }
   select.hsel { padding: 6px 8px; font-size: 13px; }
+  .savebar { position: sticky; bottom: 10px; margin-top: 14px; display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 14px; padding: 12px 14px; box-shadow: 0 4px 16px rgba(0,0,0,.15); z-index: 5; border: 2px solid transparent; }
+  .savebar.dirty { border-color: #f59e0b; background: #fffbeb; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
   .toast.show { opacity: .95; }
   .hint { background: #fff7ed; color: #9a3412; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
@@ -171,13 +173,21 @@ function participants() {
   const p = (ev && ev.participants) || {};
   return Object.entries(p).map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.joined || 0) - (b.joined || 0));
 }
-const offDays = pid => (ev.days && ev.days[pid]) || {};
-const offSlots = (pid, date) => (ev.slots && ev.slots[pid] && ev.slots[pid][date]) || {};
+/* 내 표시는 '저장하기'를 누르기 전까지 이 폰에만 임시로 있어요 */
+let draftDays = null;   // { "YYYY-MM-DD": true }
+let draftSlots = null;  // { date, data: { s18: true } }
+let lastSavedAt = 0;
+const savedDays = pid => (ev.days && ev.days[pid]) || {};
+const savedSlots = (pid, date) => (ev.slots && ev.slots[pid] && ev.slots[pid][date]) || {};
+const offDays = pid => (pid === me && draftDays) ? draftDays : savedDays(pid);
+const offSlots = (pid, date) => (pid === me && draftSlots && draftSlots.date === date) ? draftSlots.data : savedSlots(pid, date);
+const isDirty = () => !!(draftDays || draftSlots);
+addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
 
 async function save(path, value) {
   ev = applyPut(ev, path, value);
-  try { await Store.set(eid, path, value); }
-  catch (e) { toast("저장 실패! 인터넷 연결을 확인해 주세요"); }
+  try { await Store.set(eid, path, value); return true; }
+  catch (e) { toast("저장 실패! 인터넷 연결을 확인해 주세요"); return false; }
 }
 
 /* ---------------- 화면 ---------------- */
@@ -202,6 +212,8 @@ function render() {
       <button class="${tab === "date" ? "on" : ""}" onclick="setTab('date')">① 날짜 정하기</button>
       <button class="${tab === "time" ? "on" : ""}" onclick="setTab('time')">② 시간 정하기${ev.confirmed ? " · " + fmtDate(ev.confirmed) : ""}</button></div>`;
   html += tab === "date" ? renderDate(ps) : renderTime(ps);
+  html += renderStatus(ps);
+  if (me) html += renderSaveBar();
   app.innerHTML = html;
   if (editingMe) renderMeModal();
 }
@@ -256,12 +268,12 @@ function renderDate(ps) {
   return `
   <div class="card">
     <div class="cal-head"><button class="ghost small" onclick="moveMonth(-1)">◀</button><b>${y}년 ${m + 1}월</b><button class="ghost small" onclick="moveMonth(1)">▶</button></div>
-    <p class="muted" style="margin:0 0 8px">${me ? "👉 <b>내가 안 되는 날</b>을 눌러 표시하세요. 다시 누르면 취소돼요." : "먼저 위에서 참여해 주세요."} 초록색 = 모두 가능</p>
+    <p class="muted" style="margin:0 0 8px">${me ? "👉 <b>내가 안 되는 날</b>을 누르고 아래 <b>저장하기</b>를 눌러 주세요. 다시 누르면 취소돼요." : "먼저 위에서 참여해 주세요."} 초록색 = 모두 가능</p>
     <div class="cal">${cells}</div>
   </div>
   <div class="card">
     <b>${ok.length ? "✅ 이번 달 모두 가능한 날" : ps.length ? "이번 달엔 모두 되는 날이 없어요 · 가장 많이 되는 날" : "참여자를 기다리는 중"}</b>
-    <div style="margin-top:6px">${recs.map(r => `<div class="rec"><b>${fmtDate(r.key)}</b>
+    ${waitingLine(ps)}<div style="margin-top:6px">${recs.map(r => `<div class="rec"><b>${fmtDate(r.key)}</b>
       <span class="who">${r.offs.length ? "안 됨: " + r.offs.map(p => esc(p.name)).join(", ") : "모두 가능"}</span><span class="spacer"></span>
       ${ev.confirmed === r.key ? `<span class="muted">확정됨</span>` : `<button class="small" onclick="confirmDate('${r.key}')">이 날로 확정</button>`}</div>`).join("")}
       ${allRecs.length > recs.length ? `<button class="ghost small" style="width:100%;margin-top:6px" onclick="renderDate.more=true;render()">${allRecs.length - recs.length}일 더 보기</button>` : ""}</div>
@@ -321,11 +333,58 @@ function renderTime(ps) {
       <span class="row" style="gap:4px;flex-wrap:nowrap"><select class="hsel" onchange="setRange('startHour',+this.value)">${hours(s)}</select>~<select class="hsel" onchange="setRange('endHour',+this.value)">${hours(e)}</select></span></div>
     <div class="result" style="margin-top:10px">${!ps.length ? "참여자를 기다리는 중" : free.length
       ? `<b class="ok">✅ 모두 가능한 시간</b><br>${ranges(free).map(r => `<span class="slot-pill">${r}</span>`).join("")}`
-      : `<b>😢 모두 되는 시간이 없어요.</b> 가장 많이 되는 시간 (${ps.length - minOff}/${ps.length}명):<br>${ranges(best).map(r => `<span class="slot-pill" style="background:#fef3c7;color:#92400e">${r}</span>`).join("")}`}</div>
-    ${me ? `<div class="hint">👉 <b>내 칸(밑줄 이름)</b>에서 안 되는 시간을 <b>드래그</b>하거나 눌러서 색칠하세요. 색칠한 곳을 다시 드래그하면 지워져요.</div>` : ""}
-    ${meDayOff ? `<div class="hint">이 날을 '안 되는 날'로 표시해 뒀어요. <button class="small" onclick="toggleDay('${date}')">표시 취소</button></div>` : ""}
+      : `<b>😢 모두 되는 시간이 없어요.</b> 가장 많이 되는 시간 (${ps.length - minOff}/${ps.length}명):<br>${ranges(best).map(r => `<span class="slot-pill" style="background:#fef3c7;color:#92400e">${r}</span>`).join("")}`}${waitingLine(ps)}</div>
+    ${me ? `<div class="hint">👉 <b>내 칸(밑줄 이름)</b>에서 안 되는 시간을 <b>드래그</b>하거나 눌러서 색칠하세요. 색칠한 곳을 다시 드래그하면 지워져요. 다 칠했으면 아래 <b>저장하기</b>!</div>` : ""}
+    ${meDayOff ? `<div class="hint">이 날을 '안 되는 날'로 표시해 뒀어요. <button class="small" onclick="toggleDay('${date}')">표시 취소</button> (취소 후 저장)</div>` : ""}
     <div class="tg-wrap"><table class="tg" id="tg"><thead><tr><th></th>${cols.map(p => `<th class="${p.id === me ? "mecol" : ""}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>`).join("")}<th>가능</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
+  </div>`;
+}
+
+function fmtTime(ts) { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+
+function waitingLine(ps) {
+  const date = ev.confirmed;
+  const w = ps.filter(p => tab === "date" ? !p.dateAt : !(p.timeAt && p.timeAt[date]));
+  return ps.length && w.length ? `<div class="muted" style="margin-top:6px">⏳ 아직 응답 안 한 사람: <b>${w.map(p => esc(p.name)).join(", ")}</b> (결과가 바뀔 수 있어요)</div>` : ps.length ? `<div class="muted" style="margin-top:6px">🙌 모두 응답했어요</div>` : "";
+}
+
+function renderSaveBar() {
+  const p = ev.participants[me] || {};
+  const at = tab === "date" ? p.dateAt : (ev.confirmed && p.timeAt && p.timeAt[ev.confirmed]);
+  const what = tab === "date" ? "안 되는 날" : "안 되는 시간";
+  let msg, cls = "";
+  if (isDirty()) { msg = `⚠️ <b>아직 저장 안 됨</b><br><span class="muted">저장해야 친구들에게 보여요</span>`; cls = "dirty"; }
+  else if (at) msg = `✅ <b>저장됨</b> · ${fmtTime(at)}<br><span class="muted">고치려면 표시 후 다시 저장</span>`;
+  else msg = `${what}을 표시하고 <b>저장</b>을 눌러 주세요<br><span class="muted">다 된다면 바로 저장만 눌러도 돼요</span>`;
+  if (tab === "time" && !ev.confirmed) return "";
+  return `<div class="savebar ${cls}"><div style="flex:1;font-size:13px;line-height:1.4">${msg}</div>
+    <button onclick="saveMine()">${isDirty() ? "저장하기" : at ? "다시 저장" : "저장하기"}</button></div>`;
+}
+
+function renderStatus(ps) {
+  if (!ps.length) return "";
+  const date = ev.confirmed;
+  if (tab === "time" && !date) return "";
+  const rows = ps.map(p => {
+    let done, detail;
+    if (tab === "date") {
+      done = !!p.dateAt;
+      const ds = Object.keys(savedDays(p.id)).filter(k => k >= ymd(new Date())).sort();
+      detail = done ? (ds.length ? "안 되는 날: " + ds.map(fmtDate).join(", ") : "다 돼요 👍") : "아직 응답 안 함";
+    } else {
+      done = !!(p.timeAt && p.timeAt[date]);
+      const sl = Object.keys(savedSlots(p.id, date)).map(k => ({ i: +k.slice(1) })).sort((a, b) => a.i - b.i);
+      detail = savedDays(p.id)[date] ? "이 날 전체 안 됨" : done ? (sl.length ? "안 되는 시간: " + ranges(sl).join(", ") : "종일 가능 👍") : "아직 응답 안 함";
+    }
+    return { p, done, detail };
+  });
+  const n = rows.filter(r => r.done).length;
+  return `<div class="card"><div class="row"><b>📋 응답 현황 ${n}/${ps.length}명</b><span class="spacer"></span>
+      <button class="ghost small" onclick="location.reload()">🔄 새로고침</button></div>
+    <p class="muted" style="margin:4px 0 6px">${tab === "date" ? "날짜" : fmtDate(date) + " 시간"} 기준 · 모두가 보는 내용과 같아요${n < ps.length ? " · 아직 응답 안 한 사람이 있으면 결과가 바뀔 수 있어요" : ""}</p>
+    ${rows.map(r => `<div class="rec"><span class="chip"><span class="dot" style="background:${r.p.color}"></span>${esc(r.p.name)}</span>
+      <span style="font-size:13px;color:${r.done ? "var(--text)" : "var(--sub)"}">${r.done ? "✅ " : "⏳ "}${esc(r.detail)}</span></div>`).join("")}
   </div>`;
 }
 
@@ -364,7 +423,7 @@ async function join() {
 function claim(pid) {
   const p = ev.participants[pid];
   if (!confirm(`'${p.name}'(으)로 이어서 할까요?`)) return;
-  me = pid; localStorage.setItem("me_" + eid, pid); render();
+  me = pid; localStorage.setItem("me_" + eid, pid); draftDays = draftSlots = null; render();
 }
 function openMe() { editingMe = true; renderMeModal.color = null; render(); }
 function closeMe() { editingMe = false; document.querySelectorAll(".modal-bg").forEach(x => x.remove()); }
@@ -377,16 +436,33 @@ async function saveMe() {
 }
 async function leave() {
   if (!confirm("나가면 내가 표시한 날짜·시간이 모두 지워져요. 나갈까요?")) return;
-  const id = me; closeMe(); me = null; localStorage.removeItem("me_" + eid);
+  const id = me; closeMe(); me = null; draftDays = draftSlots = null; localStorage.removeItem("me_" + eid);
   await Promise.all([save(`participants/${id}`, null), save(`days/${id}`, null), save(`slots/${id}`, null)]);
   render();
 }
 function setTab(t) { tab = t; render(); }
 function moveMonth(d) { viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + d, 1); render(); }
-async function toggleDay(key) {
+function toggleDay(key) {
   if (!me) return toast("먼저 이름을 적고 참여해 주세요");
-  const on = !offDays(me)[key];
-  const p = save(`days/${me}/${key}`, on ? true : null); render(); await p;
+  const next = { ...offDays(me) };
+  if (next[key]) delete next[key]; else next[key] = true;
+  draftDays = next; render();
+}
+async function saveMine() {
+  if (!me) return;
+  const now = Date.now(), jobs = [];
+  if (tab === "date" || draftDays) {
+    const d = offDays(me);
+    jobs.push(save(`days/${me}`, Object.keys(d).length ? d : null), save(`participants/${me}/dateAt`, now));
+  }
+  if (ev.confirmed && (tab === "time" || draftSlots)) {
+    const date = ev.confirmed, sl = offSlots(me, date);
+    jobs.push(save(`slots/${me}/${date}`, Object.keys(sl).length ? sl : null), save(`participants/${me}/timeAt/${date}`, now));
+  }
+  draftDays = null; draftSlots = null; lastSavedAt = now;
+  render();
+  const ok = (await Promise.all(jobs)).every(Boolean);
+  toast(ok ? "✅ 저장했어요! 친구들 화면에도 보여요" : "저장 실패! 인터넷 연결을 확인하고 다시 눌러 주세요");
 }
 async function confirmDate(key) {
   if (key === "") return toast("날짜를 골라 주세요");
@@ -424,14 +500,14 @@ document.addEventListener("pointerdown", e => {
   paint(td);
 });
 document.addEventListener("pointermove", e => { if (dragging) { const td = cellAt(e.clientX, e.clientY); if (td) paint(td); } });
-async function endDrag() {
+function endDrag() {
   if (!dragging) return;
   const d = dragging; dragging = null;
   const date = ev.confirmed;
   const next = { ...offSlots(me, date) };
   d.changed.forEach(i => { if (d.value) next["s" + i] = true; else delete next["s" + i]; });
-  const p = save(`slots/${me}/${date}`, Object.keys(next).length ? next : null);
-  pendingRender = false; render(); await p;
+  draftSlots = { date, data: next };
+  pendingRender = false; render();
 }
 document.addEventListener("pointerup", endDrag);
 document.addEventListener("pointercancel", endDrag);
