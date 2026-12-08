@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>언제 만나? · 친구 일정 조율</title>
+<meta property="og:title" content="언제 만나? 📅">
+<meta property="og:description" content="안 되는 날과 시간을 표시하면 모두 되는 시간을 찾아줘요">
+<meta name="description" content="안 되는 날과 시간을 표시하면 모두 되는 시간을 찾아줘요">
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #fff; --text: #1f2430; --sub: #6b7280; --line: #e5e7eb;
+    --accent: #4f46e5; --ok: #16a34a; --okbg: #dcfce7; --no: #ef4444;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 16px 14px 80px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; word-break: break-all; }
+  .muted { color: var(--sub); font-size: 13px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-top: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+  button.ghost { background: #eef0f6; color: var(--text); }
+  button.small { padding: 6px 10px; font-size: 13px; }
+  button:disabled { opacity: .4; cursor: default; }
+  input[type=text], input[type=date], select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); }
+  input[type=text] { width: 100%; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: #eef0f6; font-size: 13px; }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .chip.me { outline: 2px solid var(--text); cursor: pointer; }
+  .tabs { display: flex; gap: 6px; margin-top: 14px; }
+  .tabs button { flex: 1; background: #e6e8f0; color: var(--sub); }
+  .tabs button.on { background: var(--text); color: #fff; }
+  .colors { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .colors span { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; }
+  .colors span.on { border-color: var(--text); }
+  .colors span.taken { opacity: .25; }
+
+  /* calendar */
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .cal-head b { font-size: 17px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .dow { text-align: center; font-size: 12px; color: var(--sub); padding: 4px 0; }
+  .dow:first-child { color: var(--no); } .dow:last-child { color: #3b82f6; }
+  .day { position: relative; min-height: 62px; border-radius: 10px; background: #f3f4f8; padding: 4px; cursor: pointer; user-select: none; border: 2px solid transparent; }
+  .day .n { font-size: 13px; font-weight: 600; }
+  .day.sun .n { color: var(--no); } .day.sat .n { color: #3b82f6; }
+  .day.empty { background: transparent; cursor: default; }
+  .day.past { opacity: .35; cursor: default; }
+  .day.allok { background: var(--okbg); }
+  .day.mine { border-color: var(--text); }
+  .day.confirmed { box-shadow: 0 0 0 3px var(--accent) inset; }
+  .day.confirmed::after { content: "확정"; position: absolute; right: 3px; top: 3px; font-size: 9px; background: var(--accent); color: #fff; padding: 1px 4px; border-radius: 5px; }
+  .day .bars { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 3px; }
+  .day .bars i { display: block; height: 6px; width: calc(33% - 2px); min-width: 8px; border-radius: 3px; }
+  .day.today .n { text-decoration: underline; }
+  .rec { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .rec:first-child { border-top: 0; }
+  .rec .who { font-size: 12px; color: var(--sub); }
+
+  /* time grid */
+  .tg-wrap { overflow-x: auto; margin-top: 10px; }
+  .tg { border-collapse: separate; border-spacing: 2px 0; width: 100%; user-select: none; }
+  .tg th { font-size: 12px; font-weight: 600; padding: 4px 2px 6px; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; position: sticky; top: 0; background: #fff; }
+  .tg th .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; }
+  .tg td { height: 22px; min-width: 44px; background: #f1f2f6; }
+  .tg tr.hour td { border-top: 1px solid #c9ccd6; }
+  .tg td.t { background: transparent; font-size: 11px; color: var(--sub); text-align: right; padding-right: 4px; min-width: 40px; width: 40px; vertical-align: top; line-height: 1; }
+  .tg td.mecol { cursor: pointer; touch-action: none; }
+  .tg th.mecol { text-decoration: underline; }
+  .tg td.res { min-width: 36px; text-align: center; font-size: 11px; font-weight: 700; }
+  .tg td.res.ok { background: var(--ok); color: #fff; }
+  .tg td.dayoff { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.12) 0 4px, transparent 4px 8px); }
+  .result { font-size: 15px; line-height: 1.6; }
+  .result b.ok { color: var(--ok); }
+  .slot-pill { display: inline-block; background: var(--okbg); color: #166534; font-weight: 700; border-radius: 8px; padding: 3px 8px; margin: 3px 4px 0 0; }
+  select.hsel { padding: 6px 8px; font-size: 13px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 9; }
+  .toast.show { opacity: .95; }
+  .hint { background: #fff7ed; color: #9a3412; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; z-index: 8; padding: 16px; }
+  .modal { background: #fff; border-radius: 16px; padding: 18px; width: 100%; max-width: 380px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   설정: Firebase Realtime Database 주소를 넣으면 친구들과 공유됩니다.
+   비워두면 이 브라우저에만 저장되는 "혼자 테스트 모드"로 동작해요.
+   예) "https://my-app-default-rtdb.asia-southeast1.firebasedatabase.app"
+   ============================================================ */
+const FIREBASE_URL = "https://meet-when-aa5d7-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+const COLORS = ["#ef4444","#f97316","#eab308","#22c55e","#14b8a6","#3b82f6","#6366f1","#a855f7","#ec4899","#78716c","#0ea5e9","#84cc16"];
+const DOW = ["일","월","화","수","목","금","토"];
+
+/* ---------------- 저장소 ---------------- */
+function applyPut(root, path, data) {
+  const parts = path.split("/").filter(Boolean);
+  if (!parts.length) return data == null ? {} : data;
+  if (typeof root !== "object" || root === null) root = {};
+  let o = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (typeof o[parts[i]] !== "object" || o[parts[i]] === null) o[parts[i]] = {};
+    o = o[parts[i]];
+  }
+  const last = parts[parts.length - 1];
+  if (data == null) delete o[last]; else o[last] = data;
+  return root;
+}
+
+const Store = FIREBASE_URL ? {
+  shared: true,
+  url(eid, path) { return `${FIREBASE_URL.replace(/\/$/, "")}/events/${eid}${path ? "/" + path : ""}.json`; },
+  async get(eid) { const r = await fetch(this.url(eid)); if (!r.ok) throw new Error(r.status); return await r.json(); },
+  async set(eid, path, value) {
+    const r = await fetch(this.url(eid, path), value == null ? { method: "DELETE" } : { method: "PUT", body: JSON.stringify(value) });
+    if (!r.ok) throw new Error("save " + r.status);
+  },
+  subscribe(eid, onPut) {
+    const es = new EventSource(this.url(eid));
+    es.addEventListener("put", e => { const d = JSON.parse(e.data); onPut(d.path, d.data, false); });
+    es.addEventListener("patch", e => { const d = JSON.parse(e.data); for (const k in d.data) onPut(d.path.replace(/\/$/, "") + "/" + k, d.data[k], true); });
+    es.onerror = () => setConn(false);
+    es.onopen = () => setConn(true);
+  }
+} : {
+  shared: false,
+  key(eid) { return "ev_" + eid; },
+  async get(eid) { return JSON.parse(localStorage.getItem(this.key(eid)) || "null"); },
+  async set(eid, path, value) {
+    const root = applyPut(JSON.parse(localStorage.getItem(this.key(eid)) || "{}"), path, value);
+    localStorage.setItem(this.key(eid), JSON.stringify(root));
+  },
+  subscribe(eid, onPut) {
+    onPut("/", JSON.parse(localStorage.getItem(this.key(eid)) || "null"));
+    addEventListener("storage", e => { if (e.key === this.key(eid)) onPut("/", JSON.parse(e.newValue || "null")); });
+  }
+};
+
+/* ---------------- 상태 ---------------- */
+const params = new URLSearchParams(location.search);
+let eid = params.get("e");
+let ev = null;            // 이벤트 전체 데이터
+let loaded = false;
+let me = eid ? localStorage.getItem("me_" + eid) : null;
+let tab = "date";
+let viewMonth = null;     // Date (1일)
+let dragging = null;      // { value, changed:Set }
+let pendingRender = false;
+let editingMe = false;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const fmtDate = s => { const d = parseYmd(s); return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`; };
+const slotLabel = i => `${pad(Math.floor(i / 2) % 24)}:${i % 2 ? "30" : "00"}`;
+const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1800); }
+function setConn(ok) { if (!ok) toast("연결이 끊겼어요. 다시 연결 중…"); }
+
+function participants() {
+  const p = (ev && ev.participants) || {};
+  return Object.entries(p).map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.joined || 0) - (b.joined || 0));
+}
+const offDays = pid => (ev.days && ev.days[pid]) || {};
+const offSlots = (pid, date) => (ev.slots && ev.slots[pid] && ev.slots[pid][date]) || {};
+
+async function save(path, value) {
+  ev = applyPut(ev, path, value);
+  try { await Store.set(eid, path, value); }
+  catch (e) { toast("저장 실패! 인터넷 연결을 확인해 주세요"); }
+}
+
+/* ---------------- 화면 ---------------- */
+function render() {
+  if (dragging) { pendingRender = true; return; }
+  const app = $("#app");
+  if (!eid) return renderHome(app);
+  if (!loaded) { app.innerHTML = `<p class="muted">불러오는 중…</p>`; return; }
+  if (!ev || !ev.title) { app.innerHTML = `<div class="card"><b>약속을 찾을 수 없어요.</b><p class="muted">링크가 맞는지 확인해 주세요.</p><button onclick="location.href=location.pathname">새 약속 만들기</button></div>`; return; }
+  if (me && !(ev.participants && ev.participants[me])) me = null;
+
+  const ps = participants();
+  let html = `
+    <div class="row"><div style="flex:1;min-width:0"><h1>${esc(ev.title)}</h1>
+      <div class="muted">참여 ${ps.length}명${Store.shared ? "" : " · ⚠️ 혼자 테스트 모드 (공유 안 됨)"}</div></div>
+      <button class="small" onclick="share()">🔗 공유</button></div>
+    <div class="chips">${ps.map(p => `<span class="chip ${p.id === me ? "me" : ""}" ${p.id === me ? `onclick="openMe()"` : ""}><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === me ? " (나) ✏️" : ""}</span>`).join("")}</div>`;
+
+  if (!me) html += renderJoin(ps);
+
+  html += `<div class="tabs">
+      <button class="${tab === "date" ? "on" : ""}" onclick="setTab('date')">① 날짜 정하기</button>
+      <button class="${tab === "time" ? "on" : ""}" onclick="setTab('time')">② 시간 정하기${ev.confirmed ? " · " + fmtDate(ev.confirmed) : ""}</button></div>`;
+  html += tab === "date" ? renderDate(ps) : renderTime(ps);
+  app.innerHTML = html;
+  if (editingMe) renderMeModal();
+}
+
+function renderHome(app) {
+  app.innerHTML = `
+    <h1>언제 만나? 📅</h1>
+    <p class="muted">약속을 만들고 카톡으로 링크를 보내세요. 각자 안 되는 날·시간을 표시하면 모두 되는 시간을 찾아줘요.</p>
+    <div class="card">
+      <b>새 약속 만들기</b>
+      <p><input type="text" id="title" placeholder="예) 연말 모임, 제주도 여행" maxlength="40"></p>
+      <button onclick="makeEvent()" style="width:100%">만들기</button>
+      ${Store.shared ? "" : `<div class="hint">지금은 혼자 테스트 모드예요. 친구와 공유하려면 index.html 위쪽의 FIREBASE_URL을 채워 주세요.</div>`}
+    </div>`;
+  $("#title").addEventListener("keydown", e => { if (e.key === "Enter") makeEvent(); });
+}
+
+function renderJoin(ps) {
+  const used = new Set(ps.map(p => p.color));
+  const pick = COLORS.find(c => !used.has(c)) || COLORS[ps.length % COLORS.length];
+  renderJoin.color = renderJoin.color && !used.has(renderJoin.color) ? renderJoin.color : pick;
+  return `<div class="card"><b>참여하기</b><p class="muted" style="margin:4px 0 10px">이름과 색을 고르면 바로 표시할 수 있어요.</p>
+    <input type="text" id="joinName" placeholder="이름 (예: 민혁)" maxlength="12">
+    <div class="colors">${COLORS.map(c => `<span style="background:${c}" class="${c === renderJoin.color ? "on" : ""} ${used.has(c) ? "taken" : ""}" onclick="renderJoin.color='${c}';render()"></span>`).join("")}</div>
+    <button onclick="join()" style="width:100%">참여</button>
+    ${ps.length ? `<p class="muted" style="margin-top:12px">이미 참여했는데 다른 폰/브라우저라면, 아래에서 내 이름을 눌러 이어서 할 수 있어요.</p>
+    <div class="chips">${ps.map(p => `<span class="chip" style="cursor:pointer" onclick="claim('${p.id}')"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join("")}</div>` : ""}
+  </div>`;
+}
+
+function renderDate(ps) {
+  const today = ymd(new Date());
+  if (!viewMonth) { const base = ev.confirmed ? parseYmd(ev.confirmed) : new Date(); viewMonth = new Date(base.getFullYear(), base.getMonth(), 1); }
+  const y = viewMonth.getFullYear(), m = viewMonth.getMonth();
+  const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  let cells = DOW.map(d => `<div class="dow">${d}</div>`).join("");
+  for (let i = 0; i < first; i++) cells += `<div class="day empty"></div>`;
+  const monthDates = [];
+  for (let d = 1; d <= days; d++) {
+    const key = ymd(new Date(y, m, d)), dow = new Date(y, m, d).getDay();
+    const offs = ps.filter(p => offDays(p.id)[key]);
+    const past = key < today;
+    if (!past) monthDates.push({ key, offs });
+    const cls = ["day", dow === 0 ? "sun" : "", dow === 6 ? "sat" : "", past ? "past" : "", key === today ? "today" : "",
+      !past && ps.length && !offs.length ? "allok" : "", me && offDays(me)[key] ? "mine" : "", ev.confirmed === key ? "confirmed" : ""].join(" ");
+    cells += `<div class="${cls}" ${past ? "" : `onclick="toggleDay('${key}')"`} title="${esc(offs.map(p => p.name).join(", "))}">
+      <div class="n">${d}</div><div class="bars">${offs.map(p => `<i style="background:${p.color}"></i>`).join("")}</div></div>`;
+  }
+  const ok = monthDates.filter(x => !x.offs.length);
+  const allRecs = ps.length ? (ok.length ? ok : [...monthDates].sort((a, b) => a.offs.length - b.offs.length).slice(0, 5)) : [];
+  const recs = renderDate.more ? allRecs : allRecs.slice(0, 7);
+  return `
+  <div class="card">
+    <div class="cal-head"><button class="ghost small" onclick="moveMonth(-1)">◀</button><b>${y}년 ${m + 1}월</b><button class="ghost small" onclick="moveMonth(1)">▶</button></div>
+    <p class="muted" style="margin:0 0 8px">${me ? "👉 <b>내가 안 되는 날</b>을 눌러 표시하세요. 다시 누르면 취소돼요." : "먼저 위에서 참여해 주세요."} 초록색 = 모두 가능</p>
+    <div class="cal">${cells}</div>
+  </div>
+  <div class="card">
+    <b>${ok.length ? "✅ 이번 달 모두 가능한 날" : ps.length ? "이번 달엔 모두 되는 날이 없어요 · 가장 많이 되는 날" : "참여자를 기다리는 중"}</b>
+    <div style="margin-top:6px">${recs.map(r => `<div class="rec"><b>${fmtDate(r.key)}</b>
+      <span class="who">${r.offs.length ? "안 됨: " + r.offs.map(p => esc(p.name)).join(", ") : "모두 가능"}</span><span class="spacer"></span>
+      ${ev.confirmed === r.key ? `<span class="muted">확정됨</span>` : `<button class="small" onclick="confirmDate('${r.key}')">이 날로 확정</button>`}</div>`).join("")}
+      ${allRecs.length > recs.length ? `<button class="ghost small" style="width:100%;margin-top:6px" onclick="renderDate.more=true;render()">${allRecs.length - recs.length}일 더 보기</button>` : ""}</div>
+    <div class="row" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+      <span class="muted">직접 정하기</span><input type="date" id="manualDate" value="${ev.confirmed || ""}">
+      <button class="small" onclick="confirmDate($('#manualDate').value)">확정</button>
+      ${ev.confirmed ? `<button class="small ghost" onclick="confirmDate(null)">확정 취소</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function slotRange() { return [ev.startHour ?? 9, ev.endHour ?? 24]; }
+
+function computeFree(ps, date) {
+  const [s, e] = slotRange(); const res = [];
+  for (let i = s * 2; i < e * 2; i++) {
+    const offs = ps.filter(p => offDays(p.id)[date] || offSlots(p.id, date)["s" + i]);
+    res.push({ i, offs });
+  }
+  return res;
+}
+function ranges(list) {
+  const out = []; let cur = null;
+  for (const x of list) {
+    if (cur && x.i === cur.end) cur.end++; else { cur = { start: x.i, end: x.i + 1 }; out.push(cur); }
+  }
+  return out.map(r => `${slotLabel(r.start)}~${slotLabel(r.end).replace(/^00:00$/, "24:00")}`);
+}
+
+function renderTime(ps) {
+  const date = ev.confirmed;
+  if (!date) return `<div class="card"><b>아직 날짜가 확정되지 않았어요.</b><p class="muted">① 날짜 정하기에서 날짜를 확정하거나 직접 골라 주세요.</p>
+    <div class="row"><input type="date" id="manualDate2"><button onclick="confirmDate($('#manualDate2').value)">이 날로 확정</button></div></div>`;
+  const [s, e] = slotRange();
+  const slots = computeFree(ps, date);
+  const free = slots.filter(x => !x.offs.length);
+  const minOff = Math.min(...slots.map(x => x.offs.length));
+  const best = slots.filter(x => x.offs.length === minOff);
+  const cols = me ? [ps.find(p => p.id === me), ...ps.filter(p => p.id !== me)] : ps;
+  const hours = n => Array.from({ length: 25 }, (_, h) => `<option value="${h}" ${h === n ? "selected" : ""}>${h}시</option>`).join("");
+
+  let rows = "";
+  for (const x of slots) {
+    rows += `<tr class="${x.i % 2 === 0 ? "hour" : ""}"><td class="t">${x.i % 2 === 0 ? slotLabel(x.i) : ""}</td>`;
+    for (const p of cols) {
+      const dayOff = offDays(p.id)[date];
+      const off = dayOff || offSlots(p.id, date)["s" + x.i];
+      const isMe = p.id === me;
+      rows += `<td class="${isMe ? "mecol" : ""} ${dayOff ? "dayoff" : ""}" ${isMe ? `data-slot="${x.i}"` : ""} style="${off ? `background-color:${p.color}` : ""}"></td>`;
+    }
+    rows += `<td class="res ${ps.length && !x.offs.length ? "ok" : ""}">${ps.length ? (x.offs.length ? ps.length - x.offs.length : "✓") : ""}</td></tr>`;
+  }
+  const meDayOff = me && offDays(me)[date];
+  return `
+  <div class="card">
+    <div class="row"><b style="font-size:17px">📌 ${fmtDate(date)}</b><span class="spacer"></span>
+      <span class="row" style="gap:4px;flex-wrap:nowrap"><select class="hsel" onchange="setRange('startHour',+this.value)">${hours(s)}</select>~<select class="hsel" onchange="setRange('endHour',+this.value)">${hours(e)}</select></span></div>
+    <div class="result" style="margin-top:10px">${!ps.length ? "참여자를 기다리는 중" : free.length
+      ? `<b class="ok">✅ 모두 가능한 시간</b><br>${ranges(free).map(r => `<span class="slot-pill">${r}</span>`).join("")}`
+      : `<b>😢 모두 되는 시간이 없어요.</b> 가장 많이 되는 시간 (${ps.length - minOff}/${ps.length}명):<br>${ranges(best).map(r => `<span class="slot-pill" style="background:#fef3c7;color:#92400e">${r}</span>`).join("")}`}</div>
+    ${me ? `<div class="hint">👉 <b>내 칸(밑줄 이름)</b>에서 안 되는 시간을 <b>드래그</b>하거나 눌러서 색칠하세요. 색칠한 곳을 다시 드래그하면 지워져요.</div>` : ""}
+    ${meDayOff ? `<div class="hint">이 날을 '안 되는 날'로 표시해 뒀어요. <button class="small" onclick="toggleDay('${date}')">표시 취소</button></div>` : ""}
+    <div class="tg-wrap"><table class="tg" id="tg"><thead><tr><th></th>${cols.map(p => `<th class="${p.id === me ? "mecol" : ""}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>`).join("")}<th>가능</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+  </div>`;
+}
+
+function renderMeModal() {
+  const p = ev.participants[me]; if (!p) return;
+  const used = new Set(participants().filter(x => x.id !== me).map(x => x.color));
+  renderMeModal.color = renderMeModal.color || p.color;
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><b>내 정보</b>
+    <p><input type="text" id="meName" value="${esc(p.name)}" maxlength="12"></p>
+    <div class="colors">${COLORS.map(c => `<span style="background:${c}" data-c="${c}" class="${c === renderMeModal.color ? "on" : ""} ${used.has(c) ? "taken" : ""}"></span>`).join("")}</div>
+    <div class="row"><button onclick="saveMe()">저장</button><button class="ghost" onclick="closeMe()">닫기</button><span class="spacer"></span>
+    <button class="ghost small" style="color:var(--no)" onclick="leave()">나가기</button></div></div>`;
+  bg.querySelectorAll(".colors span").forEach(s => s.onclick = () => { renderMeModal.color = s.dataset.c; bg.querySelectorAll(".colors span").forEach(x => x.classList.toggle("on", x === s)); });
+  bg.addEventListener("click", e => { if (e.target === bg) closeMe(); });
+  document.body.appendChild(bg);
+}
+
+/* ---------------- 동작 ---------------- */
+async function makeEvent() {
+  const title = $("#title").value.trim();
+  if (!title) return toast("약속 이름을 적어 주세요");
+  const id = rid(10);
+  try { await Store.set(id, "", { title, created: Date.now(), startHour: 9, endHour: 24 }); }
+  catch (e) { return toast("만들기 실패! 인터넷 연결을 확인해 주세요"); }
+  location.href = `${location.pathname}?e=${id}`;
+}
+async function join() {
+  const name = $("#joinName").value.trim();
+  if (!name) return toast("이름을 적어 주세요");
+  const id = rid(8);
+  me = id; localStorage.setItem("me_" + eid, id);
+  await save(`participants/${id}`, { name, color: renderJoin.color, joined: Date.now() });
+  render(); toast(`${name}님, 환영해요!`);
+}
+function claim(pid) {
+  const p = ev.participants[pid];
+  if (!confirm(`'${p.name}'(으)로 이어서 할까요?`)) return;
+  me = pid; localStorage.setItem("me_" + eid, pid); render();
+}
+function openMe() { editingMe = true; renderMeModal.color = null; render(); }
+function closeMe() { editingMe = false; document.querySelectorAll(".modal-bg").forEach(x => x.remove()); }
+async function saveMe() {
+  const name = $("#meName").value.trim(); if (!name) return toast("이름을 적어 주세요");
+  const p = ev.participants[me];
+  closeMe();
+  await save(`participants/${me}`, { ...p, name, color: renderMeModal.color || p.color });
+  render();
+}
+async function leave() {
+  if (!confirm("나가면 내가 표시한 날짜·시간이 모두 지워져요. 나갈까요?")) return;
+  const id = me; closeMe(); me = null; localStorage.removeItem("me_" + eid);
+  await Promise.all([save(`participants/${id}`, null), save(`days/${id}`, null), save(`slots/${id}`, null)]);
+  render();
+}
+function setTab(t) { tab = t; render(); }
+function moveMonth(d) { viewMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + d, 1); render(); }
+async function toggleDay(key) {
+  if (!me) return toast("먼저 이름을 적고 참여해 주세요");
+  const on = !offDays(me)[key];
+  const p = save(`days/${me}/${key}`, on ? true : null); render(); await p;
+}
+async function confirmDate(key) {
+  if (key === "") return toast("날짜를 골라 주세요");
+  const p = save("confirmed", key || null);
+  if (key) { tab = "time"; toast(`${fmtDate(key)}로 확정! 이제 시간을 표시해요`); }
+  render(); await p;
+}
+async function setRange(k, v) {
+  const [s, e] = slotRange();
+  if ((k === "startHour" && v >= e) || (k === "endHour" && v <= s)) { toast("시작이 끝보다 빨라야 해요"); return render(); }
+  const p = save(k, v); render(); await p;
+}
+async function share() {
+  const url = location.href;
+  const text = `[${ev.title}] 안 되는 날/시간 표시해 줘! 👉`;
+  if (navigator.share) { try { await navigator.share({ title: ev.title, text, url }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast("링크를 복사했어요. 카톡에 붙여넣기 하세요!"); }
+  catch { prompt("이 링크를 복사해서 카톡에 보내세요", url); }
+}
+
+/* 드래그로 시간 칠하기 (마우스·터치 모두) */
+function cellAt(x, y) { const el = document.elementFromPoint(x, y); return el && el.dataset && el.dataset.slot != null && el.classList.contains("mecol") ? el : null; }
+function paint(td) {
+  const i = td.dataset.slot;
+  if (dragging.changed.has(i)) return;
+  dragging.changed.add(i);
+  td.style.backgroundColor = dragging.value ? ev.participants[me].color : "";
+}
+document.addEventListener("pointerdown", e => {
+  const td = e.target.closest && e.target.closest("td.mecol");
+  if (!td || !me || !ev.confirmed) return;
+  e.preventDefault();
+  const cur = !!offSlots(me, ev.confirmed)["s" + td.dataset.slot];
+  dragging = { value: !cur, changed: new Set() };
+  paint(td);
+});
+document.addEventListener("pointermove", e => { if (dragging) { const td = cellAt(e.clientX, e.clientY); if (td) paint(td); } });
+async function endDrag() {
+  if (!dragging) return;
+  const d = dragging; dragging = null;
+  const date = ev.confirmed;
+  const next = { ...offSlots(me, date) };
+  d.changed.forEach(i => { if (d.value) next["s" + i] = true; else delete next["s" + i]; });
+  const p = save(`slots/${me}/${date}`, Object.keys(next).length ? next : null);
+  pendingRender = false; render(); await p;
+}
+document.addEventListener("pointerup", endDrag);
+document.addEventListener("pointercancel", endDrag);
+
+/* ---------------- 시작 ---------------- */
+if (eid) {
+  Store.subscribe(eid, (path, data) => { ev = applyPut(ev, path, data); loaded = true; render(); });
+  if (Store.shared) setTimeout(() => { if (!loaded) Store.get(eid).then(d => { if (!loaded) { ev = d; loaded = true; render(); } }).catch(() => toast("불러오기 실패")); }, 4000);
+}
+render();
+</script>
+</body>
+</html>
