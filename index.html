@@ -70,6 +70,10 @@
   .tg td.t { background: transparent; font-size: 11px; color: var(--sub); text-align: right; padding-right: 4px; min-width: 40px; width: 40px; vertical-align: top; line-height: 1; }
   .tg td.mecol { cursor: pointer; touch-action: none; }
   .tg th.mecol { text-decoration: underline; }
+  .tg.many td { min-width: 30px; } .tg.many th { font-size: 11px; min-width: 30px; max-width: 34px; white-space: normal; word-break: break-all; line-height: 1.15; vertical-align: bottom; padding: 4px 0; }
+  .tg.many th .dot { display: block; margin: 0 auto 2px; }
+  .tg td.t { position: sticky; left: 0; background: #fff; z-index: 1; }
+  .day .bars.many i { width: calc(25% - 2px); min-width: 5px; height: 5px; }
   .tg td.res { min-width: 36px; text-align: center; font-size: 11px; font-weight: 700; }
   .tg td.res.ok { background: var(--ok); color: #fff; }
   .tg td.dayoff { background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.12) 0 4px, transparent 4px 8px); }
@@ -98,7 +102,8 @@
    ============================================================ */
 const FIREBASE_URL = "https://meet-when-aa5d7-default-rtdb.asia-southeast1.firebasedatabase.app";
 
-const COLORS = ["#ef4444","#f97316","#eab308","#22c55e","#14b8a6","#3b82f6","#6366f1","#a855f7","#ec4899","#78716c","#0ea5e9","#84cc16"];
+const COLORS = ["#ef4444","#f97316","#eab308","#22c55e","#14b8a6","#3b82f6","#6366f1","#a855f7","#ec4899","#78716c","#0ea5e9","#84cc16",
+  "#991b1b","#c2410c","#a16207","#15803d","#0f766e","#1e3a8a","#4338ca","#7e22ce","#be185d","#1f2937","#fda4af","#fcd34d"];
 const DOW = ["일","월","화","수","목","금","토"];
 
 /* ---------------- 저장소 ---------------- */
@@ -204,7 +209,8 @@ function render() {
     <div class="row"><div style="flex:1;min-width:0"><h1>${esc(ev.title)}</h1>
       <div class="muted">참여 ${ps.length}명${Store.shared ? "" : " · ⚠️ 혼자 테스트 모드 (공유 안 됨)"}</div></div>
       <button class="small" onclick="share()">🔗 공유</button></div>
-    <div class="chips">${ps.map(p => `<span class="chip ${p.id === me ? "me" : ""}" ${p.id === me ? `onclick="openMe()"` : ""}><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === me ? " (나) ✏️" : ""}</span>`).join("")}</div>`;
+    <div class="chips">${ps.map(p => `<span class="chip ${p.id === me ? "me" : ""}" ${p.id === me ? `onclick="openMe()"` : ""}><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === me ? " (나) ✏️" : ""}</span>`).join("")}</div>
+    ${me ? `<div style="margin-top:6px"><a href="#" class="muted" onclick="switchUser();return false">👤 ${esc((ev.participants[me] || {}).name)}님이 아닌가요? 다른 사람으로 참여하기</a></div>` : ""}`;
 
   if (!me) html += renderJoin(ps);
 
@@ -234,7 +240,8 @@ function renderHome(app) {
 function renderJoin(ps) {
   const used = new Set(ps.map(p => p.color));
   const pick = COLORS.find(c => !used.has(c)) || COLORS[ps.length % COLORS.length];
-  renderJoin.color = renderJoin.color && !used.has(renderJoin.color) ? renderJoin.color : pick;
+  const full = COLORS.every(c => used.has(c));
+  renderJoin.color = renderJoin.color && (full || !used.has(renderJoin.color)) ? renderJoin.color : pick;
   return `<div class="card"><b>참여하기</b><p class="muted" style="margin:4px 0 10px">이름과 색을 고르면 바로 표시할 수 있어요.</p>
     <input type="text" id="joinName" placeholder="이름 (예: 민혁)" maxlength="12">
     <div class="colors">${COLORS.map(c => `<span style="background:${c}" class="${c === renderJoin.color ? "on" : ""} ${used.has(c) ? "taken" : ""}" onclick="renderJoin.color='${c}';render()"></span>`).join("")}</div>
@@ -260,7 +267,7 @@ function renderDate(ps) {
     const cls = ["day", dow === 0 ? "sun" : "", dow === 6 ? "sat" : "", past ? "past" : "", key === today ? "today" : "",
       !past && ps.length && !offs.length ? "allok" : "", me && offDays(me)[key] ? "mine" : "", ev.confirmed === key ? "confirmed" : ""].join(" ");
     cells += `<div class="${cls}" ${past ? "" : `onclick="toggleDay('${key}')"`} title="${esc(offs.map(p => p.name).join(", "))}">
-      <div class="n">${d}</div><div class="bars">${offs.map(p => `<i style="background:${p.color}"></i>`).join("")}</div></div>`;
+      <div class="n">${d}</div><div class="bars ${offs.length > 6 ? "many" : ""}">${offs.map(p => `<i style="background:${p.color}"></i>`).join("")}</div></div>`;
   }
   const ok = monthDates.filter(x => !x.offs.length);
   const allRecs = ps.length ? (ok.length ? ok : [...monthDates].sort((a, b) => a.offs.length - b.offs.length).slice(0, 5)) : [];
@@ -336,7 +343,7 @@ function renderTime(ps) {
       : `<b>😢 모두 되는 시간이 없어요.</b> 가장 많이 되는 시간 (${ps.length - minOff}/${ps.length}명):<br>${ranges(best).map(r => `<span class="slot-pill" style="background:#fef3c7;color:#92400e">${r}</span>`).join("")}`}${waitingLine(ps)}</div>
     ${me ? `<div class="hint">👉 <b>내 칸(밑줄 이름)</b>에서 안 되는 시간을 <b>드래그</b>하거나 눌러서 색칠하세요. 색칠한 곳을 다시 드래그하면 지워져요. 다 칠했으면 아래 <b>저장하기</b>!</div>` : ""}
     ${meDayOff ? `<div class="hint">이 날을 '안 되는 날'로 표시해 뒀어요. <button class="small" onclick="toggleDay('${date}')">표시 취소</button> (취소 후 저장)</div>` : ""}
-    <div class="tg-wrap"><table class="tg" id="tg"><thead><tr><th></th>${cols.map(p => `<th class="${p.id === me ? "mecol" : ""}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>`).join("")}<th>가능</th></tr></thead>
+    <div class="tg-wrap"><table class="tg ${ps.length > 6 ? "many" : ""}" id="tg"><thead><tr><th></th>${cols.map(p => `<th class="${p.id === me ? "mecol" : ""}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</th>`).join("")}<th>가능</th></tr></thead>
       <tbody>${rows}</tbody></table></div>
   </div>`;
 }
@@ -424,6 +431,11 @@ function claim(pid) {
   const p = ev.participants[pid];
   if (!confirm(`'${p.name}'(으)로 이어서 할까요?`)) return;
   me = pid; localStorage.setItem("me_" + eid, pid); draftDays = draftSlots = null; render();
+}
+function switchUser() {
+  if (isDirty() && !confirm("저장 안 한 표시가 있어요. 그래도 바꿀까요?")) return;
+  me = null; localStorage.removeItem("me_" + eid); draftDays = draftSlots = null;
+  render(); scrollTo(0, 0); toast("새 이름으로 참여해 주세요");
 }
 function openMe() { editingMe = true; renderMeModal.color = null; render(); }
 function closeMe() { editingMe = false; document.querySelectorAll(".modal-bg").forEach(x => x.remove()); }
